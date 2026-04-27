@@ -1,0 +1,20 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+.pytest_cache/
+
+# Django
+db.sqlite3
+staticfiles/
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+
+# Internal tooling
+.claude/
+.superpowers/
+docs/superpowers/

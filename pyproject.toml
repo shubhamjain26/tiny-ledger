@@ -1,0 +1,33 @@
+[project]
+name = "tiny-ledger"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "django>=5.0,<6.0",
+    "django-cors-headers",
+    "djangorestframework>=3.15",
+    "drf-spectacular>=0.27",
+    "uuid-utils>=0.9",
+    "whitenoise>=6.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-django>=4.8",
+    "ruff>=0.5",
+]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["config", "ledger", "ledger.infrastructure", "ledger.api"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]

@@ -1,0 +1,510 @@
+{
+  "info": {
+    "name": "Tiny Ledger",
+    "description": "Double-entry ledger API. All POST /deposits and POST /withdrawals require an Idempotency-Key header.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:8000/api/v1",
+      "type": "string"
+    },
+    {
+      "key": "account_id",
+      "value": "",
+      "description": "Set automatically by 'Create Account'. Override manually if needed.",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "Accounts",
+      "item": [
+        {
+          "name": "Create Account",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "    const body = pm.response.json();",
+                  "    pm.collectionVariables.set('account_id', body.id);",
+                  "    console.log('account_id set to', body.id);",
+                  "}",
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "pm.test('Has id', () => pm.expect(pm.response.json().id).to.be.a('string'));",
+                  "pm.test('Has name', () => pm.expect(pm.response.json().name).to.be.a('string'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Alice\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/accounts",
+              "host": ["{{base_url}}"],
+              "path": ["accounts"]
+            },
+            "description": "Create a new account. The response `id` is automatically saved to the `account_id` collection variable."
+          }
+        },
+        {
+          "name": "List Accounts",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Has results array', () => pm.expect(pm.response.json().results).to.be.an('array'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/accounts",
+              "host": ["{{base_url}}"],
+              "path": ["accounts"]
+            },
+            "description": "List all accounts (paginated, newest first)."
+          }
+        },
+        {
+          "name": "Get Account",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('id matches', () => pm.expect(pm.response.json().id).to.eql(pm.collectionVariables.get('account_id')));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/accounts/{{account_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["accounts", "{{account_id}}"]
+            },
+            "description": "Get a single account by ID."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Deposits",
+      "item": [
+        {
+          "name": "Post Deposit",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "// Generate a unique idempotency key for this request",
+                  "pm.request.headers.add({ key: 'Idempotency-Key', value: pm.variables.replaceIn('{{$guid}}') });"
+                ],
+                "type": "text/javascript"
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.test('Has transaction id', () => pm.expect(body.id).to.be.a('string'));",
+                  "pm.test('Has 2 entries', () => pm.expect(body.entries).to.have.lengthOf(2));",
+                  "pm.test('Entries balance (DEBIT == CREDIT)', () => {",
+                  "    const debit = body.entries.find(e => e.side === 'DEBIT');",
+                  "    const credit = body.entries.find(e => e.side === 'CREDIT');",
+                  "    pm.expect(debit.amount).to.eql(credit.amount);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}",
+                "description": "Unique key per attempt. Use the same key to replay; use a different key for a new deposit."
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": \"100.00\",\n  \"description\": \"Initial deposit\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/accounts/{{account_id}}/deposits",
+              "host": ["{{base_url}}"],
+              "path": ["accounts", "{{account_id}}", "deposits"]
+            },
+            "description": "Deposit money into an account. `Idempotency-Key` is required — replaying with the same key returns the original response without re-executing."
+          }
+        },
+        {
+          "name": "Post Deposit — Replay (same key)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              {
+                "key": "Idempotency-Key",
+                "value": "replay-test-key-deposit-001",
+                "description": "Fixed key — send this request twice to see idempotent replay."
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": \"50.00\",\n  \"description\": \"Replay test\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/accounts/{{account_id}}/deposits",
+              "host": ["{{base_url}}"],
+              "path": ["accounts", "{{account_id}}", "deposits"]
+            },
+            "description": "Send this request twice with the same Idempotency-Key. The second call returns the original 201 response without creating a second deposit."
+          }
+        },
+        {
+          "name": "Post Deposit — Missing Key (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Code MISSING_IDEMPOTENCY_KEY', () => pm.expect(pm.response.json().code).to.eql('MISSING_IDEMPOTENCY_KEY'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": \"10.00\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/accounts/{{account_id}}/deposits",
+              "host": ["{{base_url}}"],
+              "path": ["accounts", "{{account_id}}", "deposits"]
+            },
+            "description": "Demonstrates 400 when Idempotency-Key header is absent."
+          }
+        },
+        {
+          "name": "Post Deposit — Zero Amount (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Code INVALID_AMOUNT', () => pm.expect(pm.response.json().code).to.eql('INVALID_AMOUNT'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{$guid}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": \"0.00\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/accounts/{{account_id}}/deposits",
+              "host": ["{{base_url}}"],
+              "path": ["accounts", "{{account_id}}", "deposits"]
+            },
+            "description": "Demonstrates 400 INVALID_AMOUNT when amount is zero."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Withdrawals",
+      "item": [
+        {
+          "name": "Post Withdrawal",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.test('Has transaction id', () => pm.expect(body.id).to.be.a('string'));",
+                  "pm.test('Has 2 entries', () => pm.expect(body.entries).to.have.lengthOf(2));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{$guid}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": \"25.00\",\n  \"description\": \"ATM withdrawal\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/accounts/{{account_id}}/withdrawals",
+              "host": ["{{base_url}}"],
+              "path": ["accounts", "{{account_id}}", "withdrawals"]
+            },
+            "description": "Withdraw money from an account. Fails with 422 INSUFFICIENT_FUNDS if balance is too low."
+          }
+        },
+        {
+          "name": "Post Withdrawal — Insufficient Funds (422)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('Code INSUFFICIENT_FUNDS', () => pm.expect(pm.response.json().code).to.eql('INSUFFICIENT_FUNDS'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{$guid}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": \"999999.00\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/accounts/{{account_id}}/withdrawals",
+              "host": ["{{base_url}}"],
+              "path": ["accounts", "{{account_id}}", "withdrawals"]
+            },
+            "description": "Demonstrates 422 INSUFFICIENT_FUNDS when withdrawal exceeds balance."
+          }
+        },
+        {
+          "name": "Post Withdrawal — Replay (same key)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              {
+                "key": "Idempotency-Key",
+                "value": "replay-test-key-withdrawal-001",
+                "description": "Fixed key — send twice to observe idempotent replay."
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": \"10.00\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/accounts/{{account_id}}/withdrawals",
+              "host": ["{{base_url}}"],
+              "path": ["accounts", "{{account_id}}", "withdrawals"]
+            },
+            "description": "Send twice with the same key. Second call returns cached 201 without a second debit."
+          }
+        },
+        {
+          "name": "Post Withdrawal — Conflict (same key, different amount) (422)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "// First call succeeds (201). Second call with same key but different amount returns 422.",
+                  "const status = pm.response.code;",
+                  "pm.test('Status is 201 or 422', () => pm.expect([201, 422]).to.include(status));",
+                  "if (status === 422) {",
+                  "    pm.test('Code IDEMPOTENCY_CONFLICT', () => pm.expect(pm.response.json().code).to.eql('IDEMPOTENCY_CONFLICT'));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              {
+                "key": "Idempotency-Key",
+                "value": "conflict-test-key-001",
+                "description": "Run the withdrawal request above first with this same key but amount=10.00, then send this one (amount=99.00) to see IDEMPOTENCY_CONFLICT."
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": \"99.00\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/accounts/{{account_id}}/withdrawals",
+              "host": ["{{base_url}}"],
+              "path": ["accounts", "{{account_id}}", "withdrawals"]
+            },
+            "description": "To trigger the conflict: (1) send a withdrawal with Idempotency-Key=conflict-test-key-001 and amount=10.00 first. (2) Then send this request with the same key but amount=99.00. Returns 422 IDEMPOTENCY_CONFLICT."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Balance",
+      "item": [
+        {
+          "name": "Get Balance",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Has balance', () => pm.expect(body.balance).to.be.a('string'));",
+                  "pm.test('Has account_id', () => pm.expect(body.account_id).to.be.a('string'));",
+                  "pm.test('Has as_of', () => pm.expect(body.as_of).to.be.a('string'));",
+                  "pm.test('Balance is non-negative', () => pm.expect(parseFloat(body.balance)).to.be.at.least(0));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/accounts/{{account_id}}/balance",
+              "host": ["{{base_url}}"],
+              "path": ["accounts", "{{account_id}}", "balance"]
+            },
+            "description": "Get the current balance for an account."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Transactions",
+      "item": [
+        {
+          "name": "List Transactions",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Has results array', () => pm.expect(body.results).to.be.an('array'));",
+                  "pm.test('Has next cursor field', () => pm.expect(body).to.have.property('next'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/accounts/{{account_id}}/transactions",
+              "host": ["{{base_url}}"],
+              "path": ["accounts", "{{account_id}}", "transactions"]
+            },
+            "description": "List transactions for an account in reverse chronological order (newest first). Supports cursor-based pagination via `before` and `limit` query parameters."
+          }
+        },
+        {
+          "name": "List Transactions — Paginated",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/accounts/{{account_id}}/transactions?limit=5&before=",
+              "host": ["{{base_url}}"],
+              "path": ["accounts", "{{account_id}}", "transactions"],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "5",
+                  "description": "Number of results per page (default 50)"
+                },
+                {
+                  "key": "before",
+                  "value": "",
+                  "description": "Cursor from previous page's `next` field — paste it here to fetch the next page",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Paginated transaction list. Set `limit` for page size. Copy the `next` cursor from the response and paste it into the `before` param to get the next page."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Schema",
+      "item": [
+        {
+          "name": "OpenAPI Schema (JSON)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/schema",
+              "host": ["{{base_url}}"],
+              "path": ["schema"]
+            },
+            "description": "Download the OpenAPI 3.0 schema."
+          }
+        },
+        {
+          "name": "Swagger UI",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/schema/swagger-ui",
+              "host": ["{{base_url}}"],
+              "path": ["schema", "swagger-ui"]
+            },
+            "description": "Open the interactive Swagger UI in a browser."
+          }
+        }
+      ]
+    }
+  ]
+}
