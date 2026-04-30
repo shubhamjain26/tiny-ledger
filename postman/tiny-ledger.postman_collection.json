@@ -265,8 +265,8 @@
               { "key": "Content-Type", "value": "application/json" },
               {
                 "key": "Idempotency-Key",
-                "value": "replay-test-key-deposit-001",
-                "description": "Fixed key — send this request twice to see idempotent replay."
+                "value": "replay-deposit-{{account_id}}",
+                "description": "Scoped to account_id so each Newman run gets a fresh key."
               }
             ],
             "body": {
@@ -437,8 +437,8 @@
               { "key": "Content-Type", "value": "application/json" },
               {
                 "key": "Idempotency-Key",
-                "value": "replay-test-key-withdrawal-001",
-                "description": "Fixed key — send twice to observe idempotent replay."
+                "value": "replay-withdrawal-{{account_id}}",
+                "description": "Scoped to account_id so each Newman run gets a fresh key."
               }
             ],
             "body": {
