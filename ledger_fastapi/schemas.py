@@ -29,18 +29,12 @@ class MovementRequest(BaseModel):
     description: str = ""
 
 
-class TransactionEntryResponse(BaseModel):
-    id: UUID
-    account_id: UUID
-    side: str
-    amount: str
-
-
 class TransactionResponse(BaseModel):
     id: UUID
+    type: str
+    amount: str
     description: str
     created_at: datetime
-    entries: list[TransactionEntryResponse]
 
 
 class BalanceResponse(BaseModel):

@@ -20,7 +20,6 @@ from ledger_fastapi.schemas import (
     BalanceResponse,
     CreateAccountRequest,
     MovementRequest,
-    TransactionEntryResponse,
     TransactionResponse,
 )
 from ledger_fastapi.services import (
@@ -110,17 +109,14 @@ def _account_response(record: AccountRecord) -> dict:
     ).model_dump(mode="json")
 
 
-def _tx_response(tx) -> dict:
+def _tx_response(tx, account_id: UUID) -> dict:
+    user_entry = next(e for e in tx.entries if e.account_id == account_id)
     return TransactionResponse(
         id=tx.id,
+        type="deposit" if user_entry.side == "DEBIT" else "withdrawal",
+        amount=str(user_entry.amount),
         description=tx.description,
         created_at=tx.created_at,
-        entries=[
-            TransactionEntryResponse(
-                id=e.id, account_id=e.account_id, side=e.side, amount=str(e.amount),
-            )
-            for e in tx.entries
-        ],
     ).model_dump(mode="json")
 
 
@@ -175,7 +171,7 @@ def deposit(account_id: UUID, body: MovementRequest, request: Request):
     _resolve_or_404(account_id)
     with _store.lock:
         tx = post_deposit(store=_store, account_id=account_id, amount=amount, description=body.description)
-        response_data = _tx_response(tx)
+        response_data = _tx_response(tx, account_id)
         idmp.save_record(store=_store, key=key, request_hash=request_hash,
                          response_data=response_data, status_code=201)
     logger.info("deposit account_id=%s amount=%s tx_id=%s", account_id, amount, tx.id)
@@ -193,7 +189,7 @@ def withdrawal(account_id: UUID, body: MovementRequest, request: Request):
     _resolve_or_404(account_id)
     with _store.lock:
         tx = post_withdrawal(store=_store, account_id=account_id, amount=amount, description=body.description)
-        response_data = _tx_response(tx)
+        response_data = _tx_response(tx, account_id)
         idmp.save_record(store=_store, key=key, request_hash=request_hash,
                          response_data=response_data, status_code=201)
     logger.info("withdrawal account_id=%s amount=%s tx_id=%s", account_id, amount, tx.id)
@@ -221,4 +217,4 @@ def get_transactions(account_id: UUID, limit: str | None = None, cursor: str | N
     txs = list_transactions(store=_store, account_id=account_id, limit=lim + 1, before_id=before_id)
     page = txs[:lim]
     next_cursor = encode_cursor(page[-1].id) if len(txs) > lim else None
-    return {"items": [_tx_response(tx) for tx in page], "next_cursor": next_cursor, "total": total}
+    return {"items": [_tx_response(tx, account_id) for tx in page], "next_cursor": next_cursor, "total": total}

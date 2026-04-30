@@ -214,17 +214,9 @@
                   "pm.test('Status 201', () => pm.response.to.have.status(201));",
                   "const body = pm.response.json();",
                   "pm.test('Has transaction id', () => pm.expect(body.id).to.be.a('string'));",
-                  "pm.test('Has 2 entries', () => pm.expect(body.entries).to.have.lengthOf(2));",
-                  "pm.test('Entries balance (DEBIT == CREDIT)', () => {",
-                  "    const debit = body.entries.find(e => e.side === 'DEBIT');",
-                  "    const credit = body.entries.find(e => e.side === 'CREDIT');",
-                  "    pm.expect(debit.amount).to.eql(credit.amount);",
-                  "});",
-                  "pm.test('User entry is DEBIT (deposit = money in)', () => {",
-                  "    const aid = pm.collectionVariables.get('account_id');",
-                  "    const entry = body.entries.find(e => e.account_id === aid);",
-                  "    pm.expect(entry.side).to.eql('DEBIT');",
-                  "});"
+                  "pm.test('Type is deposit', () => pm.expect(body.type).to.eql('deposit'));",
+                  "pm.test('Amount matches', () => pm.expect(body.amount).to.eql('100.00'));",
+                  "pm.test('No entries exposed', () => pm.expect(body).to.not.have.property('entries'));"
                 ],
                 "type": "text/javascript"
               }
@@ -249,7 +241,7 @@
               "host": ["{{base_url}}"],
               "path": ["accounts", "{{account_id}}", "deposits"]
             },
-            "description": "Deposit money into an account. Returns the double-entry transaction with two balanced entries. `Idempotency-Key` is required."
+            "description": "Deposit money into an account. Returns `{ id, type, amount, description, created_at }`. `Idempotency-Key` is required."
           }
         },
         {
@@ -367,12 +359,9 @@
                   "pm.test('Status 201', () => pm.response.to.have.status(201));",
                   "const body = pm.response.json();",
                   "pm.test('Has transaction id', () => pm.expect(body.id).to.be.a('string'));",
-                  "pm.test('Has 2 entries', () => pm.expect(body.entries).to.have.lengthOf(2));",
-                  "pm.test('User entry is CREDIT (withdrawal = money out)', () => {",
-                  "    const aid = pm.collectionVariables.get('account_id');",
-                  "    const entry = body.entries.find(e => e.account_id === aid);",
-                  "    pm.expect(entry.side).to.eql('CREDIT');",
-                  "});"
+                  "pm.test('Type is withdrawal', () => pm.expect(body.type).to.eql('withdrawal'));",
+                  "pm.test('Amount matches', () => pm.expect(body.amount).to.eql('25.00'));",
+                  "pm.test('No entries exposed', () => pm.expect(body).to.not.have.property('entries'));"
                 ],
                 "type": "text/javascript"
               }
@@ -555,7 +544,11 @@
                   "pm.test('Has total', () => pm.expect(body.total).to.be.a('number'));",
                   "pm.test('Has next_cursor field', () => pm.expect(body).to.have.property('next_cursor'));",
                   "if (body.items.length > 0) {",
-                  "    pm.test('Each item has entries', () => pm.expect(body.items[0].entries).to.be.an('array'));",
+                  "    pm.test('Each item has type and amount', () => {",
+                  "        pm.expect(body.items[0].type).to.be.oneOf(['deposit', 'withdrawal']);",
+                  "        pm.expect(body.items[0].amount).to.be.a('string');",
+                  "    });",
+                  "    pm.test('No entries exposed', () => pm.expect(body.items[0]).to.not.have.property('entries'));",
                   "}"
                 ],
                 "type": "text/javascript"

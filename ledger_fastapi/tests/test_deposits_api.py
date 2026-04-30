@@ -10,7 +10,7 @@ def account_id(client):
     return client.post("/api/v1/accounts", json={"name": "Alice"}).json()["id"]
 
 
-def test_deposit_returns_201_with_entries(client, account_id):
+def test_deposit_returns_201_with_type_and_amount(client, account_id):
     r = client.post(
         f"/api/v1/accounts/{account_id}/deposits",
         json={"amount": "50.00", "description": "Paycheck"},
@@ -21,12 +21,9 @@ def test_deposit_returns_201_with_entries(client, account_id):
     assert body["description"] == "Paycheck"
     assert "id" in body
     assert "created_at" in body
-    assert "entries" in body
-    assert len(body["entries"]) == 2
-    sides = {e["side"]: e for e in body["entries"]}
-    assert sides["DEBIT"]["account_id"] == account_id
-    assert sides["DEBIT"]["amount"] == "50.00"
-    assert sides["CREDIT"]["account_id"] == str(EXTERNAL_ACCOUNT_ID)
+    assert body["type"] == "deposit"
+    assert body["amount"] == "50.00"
+    assert "entries" not in body
 
 
 def test_deposit_rejects_zero_amount(client, account_id):

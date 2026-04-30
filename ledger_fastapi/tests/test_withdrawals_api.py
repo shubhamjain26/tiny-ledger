@@ -2,8 +2,6 @@ import uuid
 
 import pytest
 
-from ledger_fastapi.constants import EXTERNAL_ACCOUNT_ID
-
 
 @pytest.fixture
 def funded_account(client):
@@ -16,7 +14,7 @@ def funded_account(client):
     return aid
 
 
-def test_withdrawal_succeeds_with_entries(client, funded_account):
+def test_withdrawal_succeeds_with_type_and_amount(client, funded_account):
     r = client.post(
         f"/api/v1/accounts/{funded_account}/withdrawals",
         json={"amount": "30.00", "description": "ATM"},
@@ -25,11 +23,9 @@ def test_withdrawal_succeeds_with_entries(client, funded_account):
     assert r.status_code == 201
     body = r.json()
     assert body["description"] == "ATM"
-    assert len(body["entries"]) == 2
-    sides = {e["side"]: e for e in body["entries"]}
-    assert sides["CREDIT"]["account_id"] == funded_account
-    assert sides["CREDIT"]["amount"] == "30.00"
-    assert sides["DEBIT"]["account_id"] == str(EXTERNAL_ACCOUNT_ID)
+    assert body["type"] == "withdrawal"
+    assert body["amount"] == "30.00"
+    assert "entries" not in body
 
 
 def test_withdrawal_exceeding_balance_returns_409(client, funded_account):
