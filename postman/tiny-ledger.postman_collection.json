@@ -1,7 +1,7 @@
 {
   "info": {
-    "name": "Tiny Ledger",
-    "description": "Double-entry ledger API. All POST /deposits and POST /withdrawals require an Idempotency-Key header.",
+    "name": "Tiny Ledger (FastAPI)",
+    "description": "Double-entry ledger API. All POST /deposits and POST /withdrawals require an Idempotency-Key header.\n\nAmounts are decimal strings (e.g. \"50.00\") — not numbers — to avoid float precision loss.\n\nPaginated responses return { items, next_cursor, total }. Pass next_cursor as the `cursor` query param to fetch the next page.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -35,7 +35,8 @@
                   "}",
                   "pm.test('Status 201', () => pm.response.to.have.status(201));",
                   "pm.test('Has id', () => pm.expect(pm.response.json().id).to.be.a('string'));",
-                  "pm.test('Has name', () => pm.expect(pm.response.json().name).to.be.a('string'));"
+                  "pm.test('Has name', () => pm.expect(pm.response.json().name).to.be.a('string'));",
+                  "pm.test('Balance is 0.00', () => pm.expect(pm.response.json().balance).to.eql('0.00'));"
                 ],
                 "type": "text/javascript"
               }
@@ -59,6 +60,70 @@
           }
         },
         {
+          "name": "Create Account — Empty Name (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Code INVALID_NAME', () => pm.expect(pm.response.json().code).to.eql('INVALID_NAME'));",
+                  "pm.test('Content-Type is problem+json', () => pm.expect(pm.response.headers.get('content-type')).to.include('application/problem+json'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"   \"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/accounts",
+              "host": ["{{base_url}}"],
+              "path": ["accounts"]
+            },
+            "description": "Whitespace-only name is rejected with 400 INVALID_NAME."
+          }
+        },
+        {
+          "name": "Create Account — Missing Field (422)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('Code INVALID_REQUEST', () => pm.expect(pm.response.json().code).to.eql('INVALID_REQUEST'));",
+                  "pm.test('Content-Type is problem+json', () => pm.expect(pm.response.headers.get('content-type')).to.include('application/problem+json'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            },
+            "url": {
+              "raw": "{{base_url}}/accounts",
+              "host": ["{{base_url}}"],
+              "path": ["accounts"]
+            },
+            "description": "Missing required `name` field — Pydantic validation error normalised to RFC 7807 shape."
+          }
+        },
+        {
           "name": "List Accounts",
           "event": [
             {
@@ -66,7 +131,10 @@
               "script": {
                 "exec": [
                   "pm.test('Status 200', () => pm.response.to.have.status(200));",
-                  "pm.test('Has results array', () => pm.expect(pm.response.json().results).to.be.an('array'));"
+                  "const body = pm.response.json();",
+                  "pm.test('Has items array', () => pm.expect(body.items).to.be.an('array'));",
+                  "pm.test('Has total', () => pm.expect(body.total).to.be.a('number'));",
+                  "pm.test('Has next_cursor field', () => pm.expect(body).to.have.property('next_cursor'));"
                 ],
                 "type": "text/javascript"
               }
@@ -79,7 +147,7 @@
               "host": ["{{base_url}}"],
               "path": ["accounts"]
             },
-            "description": "List all accounts (paginated, newest first)."
+            "description": "List all accounts (paginated, newest first). External account is excluded. Response: { items, next_cursor, total }."
           }
         },
         {
@@ -90,7 +158,8 @@
               "script": {
                 "exec": [
                   "pm.test('Status 200', () => pm.response.to.have.status(200));",
-                  "pm.test('id matches', () => pm.expect(pm.response.json().id).to.eql(pm.collectionVariables.get('account_id')));"
+                  "pm.test('id matches', () => pm.expect(pm.response.json().id).to.eql(pm.collectionVariables.get('account_id')));",
+                  "pm.test('balance is a string', () => pm.expect(pm.response.json().balance).to.be.a('string'));"
                 ],
                 "type": "text/javascript"
               }
@@ -103,7 +172,31 @@
               "host": ["{{base_url}}"],
               "path": ["accounts", "{{account_id}}"]
             },
-            "description": "Get a single account by ID."
+            "description": "Get a single account by ID. Balance is returned as a decimal string."
+          }
+        },
+        {
+          "name": "Get Account — Not Found (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 404', () => pm.response.to.have.status(404));",
+                  "pm.test('Code ACCOUNT_NOT_FOUND', () => pm.expect(pm.response.json().code).to.eql('ACCOUNT_NOT_FOUND'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/accounts/01900000-0000-7000-8000-000000000000",
+              "host": ["{{base_url}}"],
+              "path": ["accounts", "01900000-0000-7000-8000-000000000000"]
+            },
+            "description": "Non-existent account ID returns 404 ACCOUNT_NOT_FOUND."
           }
         }
       ]
@@ -114,16 +207,6 @@
         {
           "name": "Post Deposit",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "exec": [
-                  "// Generate a unique idempotency key for this request",
-                  "pm.request.headers.add({ key: 'Idempotency-Key', value: pm.variables.replaceIn('{{$guid}}') });"
-                ],
-                "type": "text/javascript"
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -136,6 +219,11 @@
                   "    const debit = body.entries.find(e => e.side === 'DEBIT');",
                   "    const credit = body.entries.find(e => e.side === 'CREDIT');",
                   "    pm.expect(debit.amount).to.eql(credit.amount);",
+                  "});",
+                  "pm.test('User entry is DEBIT (deposit = money in)', () => {",
+                  "    const aid = pm.collectionVariables.get('account_id');",
+                  "    const entry = body.entries.find(e => e.account_id === aid);",
+                  "    pm.expect(entry.side).to.eql('DEBIT');",
                   "});"
                 ],
                 "type": "text/javascript"
@@ -161,11 +249,24 @@
               "host": ["{{base_url}}"],
               "path": ["accounts", "{{account_id}}", "deposits"]
             },
-            "description": "Deposit money into an account. `Idempotency-Key` is required — replaying with the same key returns the original response without re-executing."
+            "description": "Deposit money into an account. Returns the double-entry transaction with two balanced entries. `Idempotency-Key` is required."
           }
         },
         {
           "name": "Post Deposit — Replay (same key)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "// Send this request twice — both calls return the same transaction id",
+                  "console.log('Transaction id:', pm.response.json().id, '— should be identical on replay');"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
           "request": {
             "method": "POST",
             "header": [
@@ -266,7 +367,12 @@
                   "pm.test('Status 201', () => pm.response.to.have.status(201));",
                   "const body = pm.response.json();",
                   "pm.test('Has transaction id', () => pm.expect(body.id).to.be.a('string'));",
-                  "pm.test('Has 2 entries', () => pm.expect(body.entries).to.have.lengthOf(2));"
+                  "pm.test('Has 2 entries', () => pm.expect(body.entries).to.have.lengthOf(2));",
+                  "pm.test('User entry is CREDIT (withdrawal = money out)', () => {",
+                  "    const aid = pm.collectionVariables.get('account_id');",
+                  "    const entry = body.entries.find(e => e.account_id === aid);",
+                  "    pm.expect(entry.side).to.eql('CREDIT');",
+                  "});"
                 ],
                 "type": "text/javascript"
               }
@@ -287,17 +393,17 @@
               "host": ["{{base_url}}"],
               "path": ["accounts", "{{account_id}}", "withdrawals"]
             },
-            "description": "Withdraw money from an account. Fails with 422 INSUFFICIENT_FUNDS if balance is too low."
+            "description": "Withdraw money from an account. Fails with 409 INSUFFICIENT_FUNDS if balance is too low."
           }
         },
         {
-          "name": "Post Withdrawal — Insufficient Funds (422)",
+          "name": "Post Withdrawal — Insufficient Funds (409)",
           "event": [
             {
               "listen": "test",
               "script": {
                 "exec": [
-                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('Status 409', () => pm.response.to.have.status(409));",
                   "pm.test('Code INSUFFICIENT_FUNDS', () => pm.expect(pm.response.json().code).to.eql('INSUFFICIENT_FUNDS'));"
                 ],
                 "type": "text/javascript"
@@ -319,11 +425,23 @@
               "host": ["{{base_url}}"],
               "path": ["accounts", "{{account_id}}", "withdrawals"]
             },
-            "description": "Demonstrates 422 INSUFFICIENT_FUNDS when withdrawal exceeds balance."
+            "description": "Demonstrates 409 INSUFFICIENT_FUNDS when withdrawal exceeds balance."
           }
         },
         {
           "name": "Post Withdrawal — Replay (same key)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "console.log('Transaction id:', pm.response.json().id, '— should be identical on replay');"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
           "request": {
             "method": "POST",
             "header": [
@@ -347,16 +465,16 @@
           }
         },
         {
-          "name": "Post Withdrawal — Conflict (same key, different amount) (422)",
+          "name": "Post Withdrawal — Conflict (same key, different amount) (409)",
           "event": [
             {
               "listen": "test",
               "script": {
                 "exec": [
-                  "// First call succeeds (201). Second call with same key but different amount returns 422.",
+                  "// First call succeeds (201). Second call with same key but different amount returns 409.",
                   "const status = pm.response.code;",
-                  "pm.test('Status is 201 or 422', () => pm.expect([201, 422]).to.include(status));",
-                  "if (status === 422) {",
+                  "pm.test('Status is 201 or 409', () => pm.expect([201, 409]).to.include(status));",
+                  "if (status === 409) {",
                   "    pm.test('Code IDEMPOTENCY_CONFLICT', () => pm.expect(pm.response.json().code).to.eql('IDEMPOTENCY_CONFLICT'));",
                   "}"
                 ],
@@ -371,7 +489,7 @@
               {
                 "key": "Idempotency-Key",
                 "value": "conflict-test-key-001",
-                "description": "Run the withdrawal request above first with this same key but amount=10.00, then send this one (amount=99.00) to see IDEMPOTENCY_CONFLICT."
+                "description": "Run a withdrawal with this key and amount=10.00 first, then send this one (amount=99.00) to trigger IDEMPOTENCY_CONFLICT."
               }
             ],
             "body": {
@@ -383,7 +501,7 @@
               "host": ["{{base_url}}"],
               "path": ["accounts", "{{account_id}}", "withdrawals"]
             },
-            "description": "To trigger the conflict: (1) send a withdrawal with Idempotency-Key=conflict-test-key-001 and amount=10.00 first. (2) Then send this request with the same key but amount=99.00. Returns 422 IDEMPOTENCY_CONFLICT."
+            "description": "To trigger the conflict: (1) send a withdrawal with Idempotency-Key=conflict-test-key-001 and amount=10.00 first. (2) Then send this request with the same key but amount=99.00. Returns 409 IDEMPOTENCY_CONFLICT."
           }
         }
       ]
@@ -400,7 +518,7 @@
                 "exec": [
                   "pm.test('Status 200', () => pm.response.to.have.status(200));",
                   "const body = pm.response.json();",
-                  "pm.test('Has balance', () => pm.expect(body.balance).to.be.a('string'));",
+                  "pm.test('Has balance string', () => pm.expect(body.balance).to.be.a('string'));",
                   "pm.test('Has account_id', () => pm.expect(body.account_id).to.be.a('string'));",
                   "pm.test('Has as_of', () => pm.expect(body.as_of).to.be.a('string'));",
                   "pm.test('Balance is non-negative', () => pm.expect(parseFloat(body.balance)).to.be.at.least(0));"
@@ -416,7 +534,7 @@
               "host": ["{{base_url}}"],
               "path": ["accounts", "{{account_id}}", "balance"]
             },
-            "description": "Get the current balance for an account."
+            "description": "Get the current balance for an account. Balance is a decimal string."
           }
         }
       ]
@@ -433,8 +551,12 @@
                 "exec": [
                   "pm.test('Status 200', () => pm.response.to.have.status(200));",
                   "const body = pm.response.json();",
-                  "pm.test('Has results array', () => pm.expect(body.results).to.be.an('array'));",
-                  "pm.test('Has next cursor field', () => pm.expect(body).to.have.property('next'));"
+                  "pm.test('Has items array', () => pm.expect(body.items).to.be.an('array'));",
+                  "pm.test('Has total', () => pm.expect(body.total).to.be.a('number'));",
+                  "pm.test('Has next_cursor field', () => pm.expect(body).to.have.property('next_cursor'));",
+                  "if (body.items.length > 0) {",
+                  "    pm.test('Each item has entries', () => pm.expect(body.items[0].entries).to.be.an('array'));",
+                  "}"
                 ],
                 "type": "text/javascript"
               }
@@ -447,7 +569,7 @@
               "host": ["{{base_url}}"],
               "path": ["accounts", "{{account_id}}", "transactions"]
             },
-            "description": "List transactions for an account in reverse chronological order (newest first). Supports cursor-based pagination via `before` and `limit` query parameters."
+            "description": "List transactions for an account in reverse chronological order (newest first). Response: { items, next_cursor, total }."
           }
         },
         {
@@ -455,41 +577,41 @@
           "request": {
             "method": "GET",
             "url": {
-              "raw": "{{base_url}}/accounts/{{account_id}}/transactions?limit=5&before=",
+              "raw": "{{base_url}}/accounts/{{account_id}}/transactions?limit=5&cursor=",
               "host": ["{{base_url}}"],
               "path": ["accounts", "{{account_id}}", "transactions"],
               "query": [
                 {
                   "key": "limit",
                   "value": "5",
-                  "description": "Number of results per page (default 50)"
+                  "description": "Number of results per page (1–200, default 50)"
                 },
                 {
-                  "key": "before",
+                  "key": "cursor",
                   "value": "",
-                  "description": "Cursor from previous page's `next` field — paste it here to fetch the next page",
+                  "description": "Paste the next_cursor from the previous response here to fetch the next page",
                   "disabled": true
                 }
               ]
             },
-            "description": "Paginated transaction list. Set `limit` for page size. Copy the `next` cursor from the response and paste it into the `before` param to get the next page."
+            "description": "Paginated transaction list. Copy `next_cursor` from the response and paste it into the `cursor` param to get the next page."
           }
         }
       ]
     },
     {
-      "name": "Schema",
+      "name": "API Docs",
       "item": [
         {
           "name": "OpenAPI Schema (JSON)",
           "request": {
             "method": "GET",
             "url": {
-              "raw": "{{base_url}}/schema",
-              "host": ["{{base_url}}"],
-              "path": ["schema"]
+              "raw": "http://localhost:8000/openapi.json",
+              "host": ["http://localhost:8000"],
+              "path": ["openapi.json"]
             },
-            "description": "Download the OpenAPI 3.0 schema."
+            "description": "Download the auto-generated OpenAPI 3.0 schema."
           }
         },
         {
@@ -497,11 +619,23 @@
           "request": {
             "method": "GET",
             "url": {
-              "raw": "{{base_url}}/schema/swagger-ui",
-              "host": ["{{base_url}}"],
-              "path": ["schema", "swagger-ui"]
+              "raw": "http://localhost:8000/docs",
+              "host": ["http://localhost:8000"],
+              "path": ["docs"]
             },
             "description": "Open the interactive Swagger UI in a browser."
+          }
+        },
+        {
+          "name": "ReDoc",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:8000/redoc",
+              "host": ["http://localhost:8000"],
+              "path": ["redoc"]
+            },
+            "description": "Alternative API reference UI."
           }
         }
       ]
