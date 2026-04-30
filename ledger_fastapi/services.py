@@ -90,7 +90,7 @@ def post_withdrawal(
 
 
 def list_transactions(
-    *, store: Store, account_id: UUID, limit: int, before_id: UUID | None,
+    *, store: Store, account_id: UUID, limit: int | None, before_id: UUID | None,
 ) -> list[TransactionRecord]:
     relevant = [
         tx for tx in store.transactions.values()
@@ -99,4 +99,4 @@ def list_transactions(
     relevant.sort(key=lambda tx: tx.id, reverse=True)
     if before_id is not None:
         relevant = [tx for tx in relevant if tx.id < before_id]
-    return relevant[:limit]
+    return relevant if limit is None else relevant[:limit]

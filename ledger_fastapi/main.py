@@ -6,10 +6,12 @@ from uuid import UUID
 
 import uuid_utils
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from ledger_fastapi import idempotency as idmp
-from ledger_fastapi.constants import EXTERNAL_ACCOUNT_ID, NAME_MAX_LENGTH
+from ledger_fastapi.constants import EXTERNAL_ACCOUNT_ID
 from ledger_fastapi.errors import AccountNotFoundError, DomainError, InvalidNameError
 from ledger_fastapi.money import parse_amount
 from ledger_fastapi.pagination import decode_cursor, encode_cursor, parse_limit
@@ -37,6 +39,13 @@ _store: Store = Store()
 
 app = FastAPI()
 
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
 
 # ── Exception handler ─────────────────────────────────────────────────────────
 
@@ -55,6 +64,19 @@ def _problem(*, status: int, code: str, title: str, detail: str, instance: str) 
             "code": code,
         },
         media_type="application/problem+json",
+    )
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+    first = exc.errors()[0]
+    field = ".".join(str(p) for p in first["loc"][1:])
+    return _problem(
+        status=422,
+        code="INVALID_REQUEST",
+        title="Validation Error",
+        detail=f"{field}: {first['msg']}" if field else first["msg"],
+        instance=request.url.path,
     )
 
 
@@ -109,8 +131,6 @@ def create_account(body: CreateAccountRequest):
     normalized = body.name.strip()
     if not normalized:
         raise InvalidNameError("Account name must not be empty after trimming.")
-    if len(normalized) > NAME_MAX_LENGTH:
-        raise InvalidNameError(f"Account name must be at most {NAME_MAX_LENGTH} characters.")
     account_id = UUID(str(uuid_utils.uuid7()))
     record = AccountRecord(id=account_id, name=normalized, created_at=datetime.now(timezone.utc))
     with _store.lock:
@@ -129,9 +149,11 @@ def list_accounts(limit: str | None = None, cursor: str | None = None):
     ]
     if before_id is not None:
         accounts = [a for a in accounts if a.id < before_id]
-    page = accounts[:lim]
-    next_cursor = encode_cursor(page[-1].id) if len(page) == lim else None
-    return {"items": [_account_response(a) for a in page], "next_cursor": next_cursor}
+    total = len(accounts)
+    window = accounts[:lim + 1]
+    page = window[:lim]
+    next_cursor = encode_cursor(page[-1].id) if len(window) > lim else None
+    return {"items": [_account_response(a) for a in page], "next_cursor": next_cursor, "total": total}
 
 
 @app.get("/api/v1/accounts/{account_id}")
@@ -194,6 +216,9 @@ def get_transactions(account_id: UUID, limit: str | None = None, cursor: str | N
     _resolve_or_404(account_id)
     lim = parse_limit(limit)
     before_id = decode_cursor(cursor) if cursor else None
-    txs = list_transactions(store=_store, account_id=account_id, limit=lim, before_id=before_id)
-    next_cursor = encode_cursor(txs[-1].id) if len(txs) == lim else None
-    return {"items": [_tx_response(tx) for tx in txs], "next_cursor": next_cursor}
+    all_txs = list_transactions(store=_store, account_id=account_id, limit=None, before_id=None)
+    total = len(all_txs)
+    txs = list_transactions(store=_store, account_id=account_id, limit=lim + 1, before_id=before_id)
+    page = txs[:lim]
+    next_cursor = encode_cursor(page[-1].id) if len(txs) > lim else None
+    return {"items": [_tx_response(tx) for tx in page], "next_cursor": next_cursor, "total": total}
